@@ -8,6 +8,7 @@ import {
 import { toast } from 'sonner'
 
 const PLAN_COLORS: Record<string, string> = {
+  growth:     'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
   starter:    'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
   pro:        'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
   enterprise: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300',
@@ -174,7 +175,6 @@ function CompanyModal({
 }) {
   const [tab, setTab] = useState<'info' | 'edit'>('info')
   const [name, setName] = useState(company.name)
-  const [plan, setPlan] = useState(company.plan || 'starter')
   const [saving, setSaving] = useState(false)
   const [busy, setBusy] = useState(false)
 
@@ -183,7 +183,7 @@ function CompanyModal({
 
   const save = async () => {
     setSaving(true)
-    await onSave(company.id, { name, plan })
+    await onSave(company.id, { name })
     setSaving(false)
     setTab('info')
   }
@@ -292,16 +292,7 @@ function CompanyModal({
                   aria-label="Company name" placeholder="Company name"
                   className="flex h-10 w-full rounded-md border border-input bg-input-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
               </div>
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Plan</label>
-                <select value={plan} onChange={e => setPlan(e.target.value)}
-                  title="Select plan"
-                  className="flex h-10 w-full rounded-md border border-input bg-input-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  <option value="starter">Starter</option>
-                  <option value="pro">Pro</option>
-                  <option value="enterprise">Enterprise</option>
-                </select>
-              </div>
+              <p className="text-sm text-muted-foreground">To change the plan, go to Subscriptions.</p>
               <div className="flex justify-end gap-2 pt-2">
                 <button onClick={() => setTab('info')}
                   className="px-4 py-2 rounded-md border text-sm font-medium hover:bg-accent transition-colors">

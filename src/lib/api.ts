@@ -43,9 +43,9 @@ async function req<T = unknown>(method: string, path: string, body?: unknown, is
 export const adminApi = {
   getStats: () => req<any>('GET', '/make-server-c6b0f6c0/admin/stats'),
 
-  // Plan definitions
-  getPlanDefinitions: () => req<any>('GET', '/make-server-c6b0f6c0/admin/plan-definitions'),
-  updatePlanDefinitions: (plans: unknown) => req<any>('PUT', '/make-server-c6b0f6c0/admin/plan-definitions', plans),
+  // Growth and Pro: prices and limits
+  getPlans: () => req<any>('GET', '/make-server-c6b0f6c0/admin/plans'),
+  updatePlans: (plans: unknown) => req<any>('PUT', '/make-server-c6b0f6c0/admin/plans', plans),
 
   // Users
   getUsers: () => req<any>('GET', '/make-server-c6b0f6c0/admin/users'),
@@ -71,6 +71,7 @@ export const adminApi = {
   getSubscription: (companyId: string) => req<any>('GET', `/make-server-c6b0f6c0/admin/subscriptions/${companyId}`),
   updateSubscription: (companyId: string, data: unknown) => req<any>('PUT', `/make-server-c6b0f6c0/admin/subscriptions/${companyId}`, data),
   recordPayment: (companyId: string, data: unknown) => req<any>('POST', `/make-server-c6b0f6c0/admin/subscriptions/${companyId}/record-payment`, data),
+  recordRefund: (companyId: string, data: unknown) => req<any>('POST', `/make-server-c6b0f6c0/admin/subscriptions/${companyId}/refund`, data),
   suspendSubscription: (companyId: string) => req<any>('POST', `/make-server-c6b0f6c0/admin/subscriptions/${companyId}/suspend`, {}),
   reinstateSubscription: (companyId: string) => req<any>('POST', `/make-server-c6b0f6c0/admin/subscriptions/${companyId}/reinstate`, {}),
   addMonthToSubscription: (companyId: string) => req<any>('POST', `/make-server-c6b0f6c0/admin/subscriptions/${companyId}/add-month`, {}),
