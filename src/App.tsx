@@ -12,12 +12,13 @@ import AuditLog from './pages/AuditLog'
 import Settings from './pages/Settings'
 import LegalDocs from './pages/LegalDocs'
 import Notifications from './pages/Notifications'
+import Emails from './pages/Emails'
 import SupportTickets from './pages/SupportTickets'
 import Registrations from './pages/Registrations'
 
-export type Page = 'dashboard' | 'registrations' | 'companies' | 'users' | 'subscriptions' | 'forms' | 'audit' | 'settings' | 'legal' | 'notifications' | 'support'
+export type Page = 'dashboard' | 'registrations' | 'companies' | 'users' | 'subscriptions' | 'forms' | 'audit' | 'settings' | 'legal' | 'notifications' | 'emails' | 'support'
 
-const VALID_PAGES: Page[] = ['dashboard', 'registrations', 'companies', 'users', 'subscriptions', 'forms', 'audit', 'settings', 'legal', 'notifications', 'support']
+const VALID_PAGES: Page[] = ['dashboard', 'registrations', 'companies', 'users', 'subscriptions', 'forms', 'audit', 'settings', 'legal', 'notifications', 'emails', 'support']
 
 function getPageFromHash(): Page {
   const hash = window.location.hash.replace('#', '') as Page
@@ -129,6 +130,7 @@ function App() {
     settings:      <Settings />,
     legal:         <LegalDocs />,
     notifications: <Notifications />,
+    emails:        <Emails />,
     support:       <SupportTickets highlightId={highlightTicketId} />,
   }
 

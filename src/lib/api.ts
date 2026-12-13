@@ -1,6 +1,38 @@
 import { supabase } from './supabase'
 import { parseUA } from './userAgent'
 
+export interface EmailDesign {
+  logoUrl: string
+  logoWidth: number
+  align: string
+  font: string
+  backgroundColor: string
+  headerColor: string
+  headingColor: string
+  textColor: string
+  buttonColor: string
+  buttonTextColor: string
+  buttonShape: string
+  footer: string
+}
+
+export interface EmailContent {
+  subject: string
+  heading: string
+  body: string
+  button: string
+  note: string
+}
+
+export interface EmailSettings {
+  design: EmailDesign
+  defaultDesign: EmailDesign
+  testAddress: string
+  templates: { id: string; name: string; description: string; placeholders: string[]; defaults: EmailContent; content: EmailContent }[]
+}
+
+interface EmailDraft { id: string; design: EmailDesign; content: EmailContent }
+
 export interface AdminSession {
   id: string
   browser: string
@@ -31,10 +63,11 @@ async function req<T = unknown>(method: string, path: string, body?: unknown, is
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers: {
-      'Content-Type': 'application/json',
+      // The browser sets the type for uploads, including the part boundary
+      ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    ...(body ? { body: JSON.stringify(body) } : {}),
+    ...(body ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {}),
   })
   // On 401, attempt a single token refresh and retry
   if (res.status === 401 && !isRetry) {
@@ -112,6 +145,18 @@ export const adminApi = {
   getSettings: () => req<any>('GET', '/make-server-c6b0f6c0/admin/settings'),
   updateSettings: (data: { allowNewSignups: boolean }) => req<any>('PUT', '/make-server-c6b0f6c0/admin/settings', data),
   makeDocumentsPrivate: () => req<any>('POST', '/make-server-c6b0f6c0/admin/storage/make-private', {}),
+
+  // Emails
+  getEmails: () => req<EmailSettings>('GET', '/make-server-c6b0f6c0/admin/emails'),
+  saveEmailDesign: (design: EmailDesign) => req<{ design: EmailDesign }>('PUT', '/make-server-c6b0f6c0/admin/emails/design', design),
+  saveEmailContent: (id: string, content: EmailContent) => req<{ content: EmailContent }>('PUT', `/make-server-c6b0f6c0/admin/emails/templates/${id}`, content),
+  previewEmail: (draft: EmailDraft) => req<{ subject: string; html: string }>('POST', '/make-server-c6b0f6c0/admin/emails/preview', draft),
+  sendTestEmail: (draft: EmailDraft) => req<{ sentTo: string }>('POST', '/make-server-c6b0f6c0/admin/emails/test', draft),
+  uploadEmailLogo: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return req<{ url: string }>('POST', '/make-server-c6b0f6c0/admin/emails/logo', form)
+  },
 
   // Sessions
   // Marks this login as active and returns all of this admin's logins

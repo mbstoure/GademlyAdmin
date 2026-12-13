@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   Scale,
   Bell,
+  Mail,
   MessageSquare,
 } from 'lucide-react'
 
@@ -47,6 +48,7 @@ const NAV: NavItem[] = [
   { id: 'support', label: 'Support', icon: MessageSquare },
   { id: 'audit', label: 'Audit Log', icon: ClipboardList },
   { id: 'notifications', label: 'Notifications', icon: Bell },
+  { id: 'emails', label: 'Emails', icon: Mail },
   { id: 'legal', label: 'Legal Docs', icon: Scale },
   { id: 'settings', label: 'Settings', icon: Settings },
 ]

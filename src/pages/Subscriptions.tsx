@@ -154,7 +154,10 @@ function CompanyPanel({ sub, plans, onChanged }: { sub: any; plans: Plans; onCha
           <button disabled={saving} className={SMALL} onClick={() => run(() => adminApi.addMonthToSubscription(sub.companyId), onTrial ? 'Trial extended by a month' : 'A free month was added')}>
             <PlusCircle className="h-3 w-3" /> {onTrial ? 'Extend trial by a month' : 'Add a free month'}
           </button>
-          <button disabled={saving} className={SMALL} onClick={() => run(() => adminApi.sendExpiryReminder(sub.companyId), 'Reminder sent')}>
+          <button disabled={saving} className={SMALL} onClick={() => run(async () => {
+            const { emailSent, sentTo } = await adminApi.sendExpiryReminder(sub.companyId)
+            if (!emailSent) throw new Error(`The email to ${sentTo} could not be sent. They still got a notification in the app.`)
+          }, 'Reminder sent')}>
             <Bell className="h-3 w-3" /> Send reminder
           </button>
           {suspended
