@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { supabase } from './lib/supabase'
-import { recordAdminLogin, pingSession, probeSessionTable } from './lib/sessionTracker'
+import { adminApi } from './lib/api'
 import Login from './pages/Login'
 import Layout from './components/Layout'
 import Dashboard from './pages/Dashboard'
@@ -68,13 +68,18 @@ function App() {
       if (s) fetchProfile(s.access_token)
       else { setProfile(null); setLoading(false) }
     })
-    // Probe once: if admin_sessions table doesn't exist, disable flag before any pings fire
-    probeSessionTable().then(() => {
-      const pingInterval = setInterval(pingSession, 5 * 60 * 1000)
-      return () => clearInterval(pingInterval)
-    })
-    return () => { subscription.unsubscribe() }
+    return () => subscription.unsubscribe()
   }, [])
+
+  // Keep this login's "last active" time current
+  const signedIn = !!profile && !DEV_BYPASS
+  useEffect(() => {
+    if (!signedIn) return
+    const record = () => { adminApi.recordSession().catch(() => {}) }
+    record()
+    const interval = setInterval(record, 5 * 60 * 1000)
+    return () => clearInterval(interval)
+  }, [signedIn])
 
   async function fetchProfile(token: string) {
     try {
@@ -86,22 +91,20 @@ function App() {
         const data = await res.json()
         const p = data.user || data.profile
         if (p?.role !== 'super_admin') {
-          await supabase.auth.signOut()
+          await supabase.auth.signOut({ scope: 'local' })
           setProfile(null)
           alert('Access denied — Super Admin accounts only.')
         } else {
           setProfile(p)
-          // Record this login in the admin_sessions table
-          recordAdminLogin()
         }
       } else {
         console.error('[Admin] fetchProfile HTTP error:', res.status, await res.text().catch(() => ''))
-        await supabase.auth.signOut()
+        await supabase.auth.signOut({ scope: 'local' })
         setProfile(null)
       }
     } catch (e) {
       console.error('[Admin] fetchProfile network error:', e)
-      await supabase.auth.signOut()
+      await supabase.auth.signOut({ scope: 'local' })
       setProfile(null)
     }
     setLoading(false)

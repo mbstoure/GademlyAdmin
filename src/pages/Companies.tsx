@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { adminApi } from '../lib/api'
+import { approvePending } from '../lib/approve'
 import {
   Search, Trash2, LogIn, X, Check, Loader2, Users, GraduationCap,
   Building2, Calendar, Mail, ShieldCheck, ShieldOff, Clock,
@@ -7,12 +8,29 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 
-const PLAN_COLORS: Record<string, string> = {
-  growth:     'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
-  starter:    'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
-  pro:        'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
-  enterprise: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300',
-  free:       'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+const STATUS: Record<string, { label: string; dot: string }> = {
+  active:          { label: 'Active', dot: 'bg-green-500' },
+  trialing:        { label: 'Free trial', dot: 'bg-sky-500' },
+  grace:           { label: 'Payment overdue', dot: 'bg-amber-500' },
+  trial_expired:   { label: 'Trial ended', dot: 'bg-red-400' },
+  expired:         { label: 'Expired', dot: 'bg-red-400' },
+  pending_payment: { label: 'Waiting for payment', dot: 'bg-amber-500' },
+  suspended:       { label: 'Suspended', dot: 'bg-red-400' },
+  cancelled:       { label: 'Cancelled', dot: 'bg-red-400' },
+}
+const NO_SUBSCRIPTION = { label: 'Starts when approved', dot: 'bg-slate-400' }
+const subscriptionOf = (c: any) => STATUS[c.subscriptionStatus] ?? NO_SUBSCRIPTION
+
+function PlanBadge({ company }: { company: any }) {
+  if (!company.planName) return <span className="text-xs text-muted-foreground">—</span>
+  return (
+    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
+      company.isEarlierPlan
+        ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+        : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'}`}>
+      {company.planName}{company.isEarlierPlan ? ' (earlier plan)' : ''}
+    </span>
+  )
 }
 
 function fmt(iso?: string | null) {
@@ -60,22 +78,23 @@ function ImpersonateModal({ companyId, companyName, onClose }: {
   useEffect(() => {
     adminApi.getCompanyUsers(companyId)
       .then(r => setUsers(r.users || []))
-      .catch(() => toast.error('Failed to load company users'))
+      .catch((e: any) => toast.error(e.message || 'Failed to load company users'))
       .finally(() => setLoading(false))
   }, [companyId])
 
   const handleLoginAs = async (user: any) => {
     setBusyId(user.id)
+    // Opened on the click itself: browsers block tabs opened after waiting for the server
+    const tab = window.open('', '_blank')
     try {
-      const res = await adminApi.impersonateUser(user.id)
-      if (res.url) {
-        window.open(res.url, '_blank')
-        toast.success(`Impersonation link opened for ${user.email}`)
-        onClose()
-      } else {
-        toast.error('Could not generate impersonation link')
-      }
+      const { url } = await adminApi.impersonateUser(user.id)
+      if (!tab) throw new Error('Your browser blocked the new tab. Allow pop-ups for this site and try again.')
+      tab.opener = null
+      tab.location.href = url
+      toast.success(`Opened Gademly as ${user.email}`)
+      onClose()
     } catch (e: any) {
+      tab?.close()
       toast.error(e.message || 'Impersonation failed')
     } finally {
       setBusyId(null)
@@ -105,7 +124,7 @@ function ImpersonateModal({ companyId, companyName, onClose }: {
           ) : users.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted-foreground">
               <UserCircle2 className="h-8 w-8 mx-auto mb-2 opacity-30" />
-              No users found in this company.
+              Nobody in this company has an active account yet.
             </div>
           ) : (
             users.map(u => (
@@ -202,9 +221,7 @@ function CompanyModal({
             <div>
               <h2 className="font-bold text-lg leading-tight">{company.name}</h2>
               <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                <span className={`text-xs font-medium px-2 py-0.5 rounded capitalize ${PLAN_COLORS[company.plan] || PLAN_COLORS.free}`}>
-                  {company.plan || 'free'}
-                </span>
+                <PlanBadge company={company} />
                 {isSuspended && (
                   <span className="text-xs font-medium px-2 py-0.5 rounded bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">
                     Suspended
@@ -243,7 +260,7 @@ function CompanyModal({
                 {[
                   { icon: Building2, label: 'Company name', value: company.name },
                   { icon: Mail, label: 'Owner email', value: company.ownerEmail || '—' },
-                  { icon: Users, label: 'Owner name', value: company.ownerName || company.ownerFullName || '—' },
+                  { icon: Users, label: 'Owner name', value: company.ownerName || '—' },
                   { icon: Calendar, label: 'Created', value: fmtDate(company.createdAt) },
                   { icon: Clock, label: 'Last activity', value: fmt(company.lastActivity || company.updatedAt) },
                 ].map(({ icon: Icon, label, value }) => (
@@ -274,10 +291,10 @@ function CompanyModal({
 
               {/* Subscription status */}
               <div className="flex items-center gap-3 p-3 rounded-xl bg-muted/30">
-                <div className={`w-2.5 h-2.5 rounded-full ${company.subscriptionActive !== false ? 'bg-green-500' : 'bg-red-400'}`} />
+                <div className={`w-2.5 h-2.5 rounded-full ${subscriptionOf(company).dot}`} />
                 <div>
                   <p className="text-xs text-muted-foreground">Subscription</p>
-                  <p className="text-sm font-medium">{company.subscriptionActive !== false ? 'Active' : 'Inactive'}</p>
+                  <p className="text-sm font-medium">{subscriptionOf(company).label}</p>
                 </div>
                 {company.subscriptionEndsAt && (
                   <p className="text-xs text-muted-foreground ml-auto">Ends {fmtDate(company.subscriptionEndsAt)}</p>
@@ -395,6 +412,7 @@ export default function Companies() {
 
   const handleSuspend = async (c: any) => {
     const suspend = !c.suspended
+    if (suspend && !confirm(`Suspend "${c.name}"? Everyone in this company is locked out until you reactivate it.`)) return
     try {
       await adminApi.suspendCompany(c.id, suspend)
       toast.success(suspend ? 'Company suspended' : 'Company reactivated')
@@ -406,8 +424,7 @@ export default function Companies() {
 
   const handleApprove = async (id: string) => {
     try {
-      await adminApi.approveCompany(id)
-      toast.success('Company approved — verification email sent')
+      await approvePending({ companyId: id })
       load()
     } catch (e: any) { toast.error(e.message) }
   }
@@ -489,9 +506,7 @@ export default function Companies() {
                   </td>
                   <td className="px-4 py-3 text-muted-foreground hidden md:table-cell">{c.ownerEmail}</td>
                   <td className="px-4 py-3">
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium capitalize ${PLAN_COLORS[c.plan] || PLAN_COLORS.free}`}>
-                      {c.plan || 'free'}
-                    </span>
+                    <PlanBadge company={c} />
                   </td>
                   <td className="px-4 py-3 hidden lg:table-cell">
                     <div className="flex items-center gap-1.5">

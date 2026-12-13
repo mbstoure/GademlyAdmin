@@ -21,7 +21,7 @@ function FormModal({ form, onClose, onDelete, onToggleActive }: {
 }) {
   const [toggling, setToggling] = useState(false)
   const fields: any[] = form.fields ?? form.schema ?? []
-  const isActive = form.active !== false && form.status !== 'paused'
+  const isActive = form.isActive
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -87,11 +87,11 @@ function FormModal({ form, onClose, onDelete, onToggleActive }: {
           )}
 
           {/* Public URL */}
-          {form.publicUrl && (
-            <a href={form.publicUrl} target="_blank" rel="noopener noreferrer"
+          {form.publicLink && (
+            <a href={form.publicLink} target="_blank" rel="noopener noreferrer"
               className="flex items-center gap-2 text-sm text-primary hover:underline">
               <ExternalLink className="h-4 w-4 flex-shrink-0" />
-              <span className="truncate">{form.publicUrl}</span>
+              <span className="truncate">{form.publicLink}</span>
             </a>
           )}
         </div>
@@ -111,8 +111,8 @@ function FormModal({ form, onClose, onDelete, onToggleActive }: {
             {isActive ? 'Pause form' : 'Activate form'}
           </button>
 
-          {form.publicUrl && (
-            <a href={form.publicUrl} target="_blank" rel="noopener noreferrer"
+          {form.publicLink && (
+            <a href={form.publicLink} target="_blank" rel="noopener noreferrer"
               className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-muted text-foreground text-sm font-medium hover:bg-accent">
               <ExternalLink className="h-3.5 w-3.5" />
               Open form
@@ -162,12 +162,12 @@ export default function Forms() {
   }
 
   const handleToggleActive = async (f: any) => {
-    const isActive = f.active !== false && f.status !== 'paused'
+    const isActive = f.isActive
     try {
-      await adminApi.updateForm(f.id, { active: !isActive, status: isActive ? 'paused' : 'active' })
+      await adminApi.setFormActive(f.id, !isActive)
       toast.success(isActive ? 'Form paused' : 'Form activated')
       load()
-      setSelected((prev: any) => prev?.id === f.id ? { ...prev, active: !isActive, status: isActive ? 'paused' : 'active' } : prev)
+      setSelected((prev: any) => prev?.id === f.id ? { ...prev, isActive: !isActive } : prev)
     } catch (e: any) { toast.error(e.message) }
   }
 
@@ -214,9 +214,9 @@ export default function Forms() {
             </thead>
             <tbody className="divide-y divide-border">
               {filtered.map((f, idx) => {
-                const isActive = f.active !== false && f.status !== 'paused'
+                const isActive = f.isActive
                 return (
-                  <tr key={f.id || idx} className="hover:bg-accent/20 transition-colors">
+                  <tr key={f.id || idx} onClick={() => setSelected(f)} className="cursor-pointer hover:bg-accent/20 transition-colors">
                     <td className="px-4 py-3 font-medium">{f.name}</td>
                     <td className="px-4 py-3 text-muted-foreground text-sm">{f.companyName || '—'}</td>
                     <td className="px-4 py-3 hidden lg:table-cell">

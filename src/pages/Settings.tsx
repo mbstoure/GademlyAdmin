@@ -1,11 +1,10 @@
 import { useEffect, useState, useCallback } from 'react'
-import { adminApi } from '../lib/api'
+import { adminApi, type AdminSession } from '../lib/api'
 import { supabase } from '../lib/supabase'
-import { loadAdminSessions, revokeAdminSession, isSessionTrackingEnabled, enableSessionTracking, type AdminSession } from '../lib/sessionTracker'
 import {
-  Save, Loader2, AlertTriangle, Eye, EyeOff, KeyRound, Check, X,
-  Monitor, Smartphone, Globe, Cpu, MapPin, Clock, ShieldCheck,
-  Trash2, Plus, Settings2, CreditCard, Lock, Activity, Wifi, RefreshCw,
+  Loader2, AlertTriangle, Eye, EyeOff, KeyRound, Check, X,
+  Monitor, Smartphone, Cpu, Clock, ShieldCheck,
+  Trash2, Settings2, Lock, Activity, RefreshCw,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -46,51 +45,49 @@ const PW_RULES = [
   { label: 'One special character', test: (pw: string) => /[^A-Za-z0-9]/.test(pw) },
 ]
 
-function Toggle({ on, onToggle, danger = false, label = 'Toggle' }: { on: boolean; onToggle: () => void; danger?: boolean; label?: string }) {
+function Toggle({ on, onToggle, disabled, label }: { on: boolean; onToggle: () => void; disabled: boolean; label: string }) {
   return (
     <button
       onClick={onToggle}
+      disabled={disabled}
       title={label}
       aria-label={label}
       aria-checked={on}
       role="switch"
-      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary/30
-        ${on ? (danger ? 'bg-destructive' : 'bg-primary') : 'bg-muted'}`}
+      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50
+        ${on ? 'bg-primary' : 'bg-muted'}`}
     >
       <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${on ? 'translate-x-6' : 'translate-x-1'}`} />
     </button>
   )
 }
 
-function SettingRow({ label, description, children, danger = false }: {
-  label: React.ReactNode; description?: string; children: React.ReactNode; danger?: boolean
-}) {
+function SettingRow({ label, description, children }: { label: string; description: string; children: React.ReactNode }) {
   return (
-    <div className={`px-6 py-4 flex items-center justify-between gap-4 ${danger ? 'bg-destructive/5' : ''}`}>
+    <div className="px-6 py-4 flex items-center justify-between gap-4">
       <div className="flex-1 min-w-0">
-        <p className={`font-medium ${danger ? 'text-destructive' : ''}`}>{label}</p>
-        {description && <p className="text-sm text-muted-foreground mt-0.5">{description}</p>}
+        <p className="font-medium">{label}</p>
+        <p className="text-sm text-muted-foreground mt-0.5">{description}</p>
       </div>
       <div className="flex-shrink-0">{children}</div>
     </div>
   )
 }
 
-type Tab = 'platform' | 'security' | 'sessions' | 'access'
+type Tab = 'platform' | 'security' | 'sessions'
 
 const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
   { id: 'platform', label: 'Platform', icon: Settings2 },
   { id: 'security', label: 'Security', icon: Lock },
   { id: 'sessions', label: 'Sessions', icon: Activity },
-  { id: 'access', label: 'Access Control', icon: ShieldCheck },
 ]
 
 export default function Settings() {
   const [tab, setTab] = useState<Tab>('platform')
 
   // ── Platform settings ─────────────────────────────────────────────────────
-  const [local, setLocal] = useState<any>({})
-  const [loading, setLoading] = useState(true)
+  const [platform, setPlatform] = useState<{ settings: { allowNewSignups: boolean }; emailConfigured: boolean; documentsPrivate: boolean } | null>(null)
+  const [loadError, setLoadError] = useState('')
   const [saving, setSaving] = useState(false)
 
   // ── Password change ───────────────────────────────────────────────────────
@@ -104,85 +101,33 @@ export default function Settings() {
   const passwordsMatch = newPw.length > 0 && newPw === confirmPw
 
   // ── Sessions ─────────────────────────────────────────────────────────
-  const [trackingEnabled, setTrackingEnabled] = useState(isSessionTrackingEnabled)
   const [sessions, setSessions] = useState<AdminSession[]>([])
   const [loadingSessions, setLoadingSessions] = useState(false)
   const [sessionError, setSessionError] = useState<string | null>(null)
   const [revokingId, setRevokingId] = useState<string | null>(null)
-  const [copiedSql, setCopiedSql] = useState(false)
-
-  // ── IP Allowlist ──────────────────────────────────────────────────────────
-  const [newIp, setNewIp] = useState('')
 
   const loadSettings = useCallback(async () => {
-    setLoading(true)
     try {
-      const res = await adminApi.getSettings()
-      setLocal(res)
-    } catch { }
-    setLoading(false)
+      setPlatform(await adminApi.getSettings())
+      setLoadError('')
+    } catch (e: any) { setLoadError(e.message || 'Could not load settings') }
   }, [])
 
-  const doLoadSessions = useCallback(async () => {
-    if (!isSessionTrackingEnabled()) return   // no network calls until opted in
+  const loadSessions = useCallback(async () => {
     setLoadingSessions(true)
     setSessionError(null)
-    const { sessions: rows, error } = await loadAdminSessions()
-    setSessions(rows)
-    if (error) setSessionError(error)
+    try {
+      setSessions((await adminApi.recordSession()).sessions)
+    } catch (e: any) { setSessionError(e.message || 'Could not load sessions') }
     setLoadingSessions(false)
   }, [])
-
-  const doEnableTracking = () => {
-    enableSessionTracking()
-    setTrackingEnabled(true)
-    doLoadSessions()
-  }
-
-  const copySql = async () => {
-    const sql = `CREATE TABLE IF NOT EXISTS public.admin_sessions (
-  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id       uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  session_token text NOT NULL,
-  browser       text,
-  device        text,
-  os            text,
-  ip            text DEFAULT 'unknown',
-  location      text,
-  logged_in_at  timestamptz NOT NULL DEFAULT now(),
-  last_active   timestamptz NOT NULL DEFAULT now(),
-  is_current    boolean DEFAULT false,
-  revoked       boolean DEFAULT false,
-  revoked_at    timestamptz
-);
-
-CREATE INDEX IF NOT EXISTS admin_sessions_user_idx
-  ON public.admin_sessions(user_id, logged_in_at DESC);
-
-ALTER TABLE public.admin_sessions ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY "admin_sessions_insert" ON public.admin_sessions
-  FOR INSERT WITH CHECK (auth.uid() = user_id);
-
-CREATE POLICY "admin_sessions_select" ON public.admin_sessions
-  FOR SELECT USING (auth.uid() IS NOT NULL);
-
-CREATE POLICY "admin_sessions_update" ON public.admin_sessions
-  FOR UPDATE USING (auth.uid() IS NOT NULL);
-
-CREATE POLICY "admin_sessions_delete" ON public.admin_sessions
-  FOR DELETE USING (auth.uid() IS NOT NULL);`
-    await navigator.clipboard.writeText(sql)
-    setCopiedSql(true)
-    setTimeout(() => setCopiedSql(false), 2500)
-  }
 
   const doRevokeSession = async (id: string) => {
     setRevokingId(id)
     try {
-      await revokeAdminSession(id)
+      await adminApi.revokeSession(id)
       setSessions(prev => prev.filter(s => s.id !== id))
-      toast.success('Session revoked')
+      toast.success('That device was signed out')
     } catch (e: any) {
       toast.error(e.message)
     }
@@ -190,16 +135,32 @@ CREATE POLICY "admin_sessions_delete" ON public.admin_sessions
   }
 
   useEffect(() => { loadSettings() }, [loadSettings])
-  // Only load sessions when tab is active AND tracking has been opted in
-  useEffect(() => { if (tab === 'sessions' && trackingEnabled) doLoadSessions() }, [tab, trackingEnabled, doLoadSessions])
+  useEffect(() => { if (tab === 'sessions') loadSessions() }, [tab, loadSessions])
 
-  const handleSave = async () => {
+  const toggleSignups = async () => {
+    if (!platform) return
+    const allowNewSignups = !platform.settings.allowNewSignups
     setSaving(true)
     try {
-      await adminApi.updateSettings(local)
-      toast.success('Settings saved')
+      const { settings } = await adminApi.updateSettings({ allowNewSignups })
+      setPlatform({ ...platform, settings })
+      toast.success(allowNewSignups ? 'New sign-ups are open' : 'New sign-ups are closed')
     } catch (e: any) {
       toast.error(e.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const makeDocumentsPrivate = async () => {
+    if (!platform) return
+    setSaving(true)
+    try {
+      const { documentsPrivate, imagesMoved } = await adminApi.makeDocumentsPrivate()
+      setPlatform({ ...platform, documentsPrivate })
+      toast.success(`Student files are private. ${imagesMoved} public image${imagesMoved === 1 ? ' was' : 's were'} moved.`)
+    } catch (e: any) {
+      toast.error(e.message, { duration: 15_000 })
     } finally {
       setSaving(false)
     }
@@ -223,29 +184,6 @@ CREATE POLICY "admin_sessions_delete" ON public.admin_sessions
   }
 
 
-
-  const addIp = () => {
-    const ip = newIp.trim()
-    if (!ip) return
-    const list: string[] = local.ipAllowlist || []
-    if (!list.includes(ip)) {
-      setLocal({ ...local, ipAllowlist: [...list, ip] })
-    }
-    setNewIp('')
-  }
-
-  const removeIp = (ip: string) => {
-    setLocal({ ...local, ipAllowlist: (local.ipAllowlist || []).filter((x: string) => x !== ip) })
-  }
-
-  const toggleField = (key: string) => setLocal({ ...local, [key]: !local[key] })
-  const setField = (key: string, v: any) => setLocal({ ...local, [key]: v })
-
-  if (loading) return (
-    <div className="flex items-center justify-center py-16 text-muted-foreground">
-      <Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading settings...
-    </div>
-  )
 
   return (
     <div className="space-y-6">
@@ -273,64 +211,44 @@ CREATE POLICY "admin_sessions_delete" ON public.admin_sessions
 
       {/* ── PLATFORM TAB ──────────────────────────────────────────────────────── */}
       {tab === 'platform' && (
-        <div className="space-y-6 max-w-2xl">
-          <section className="space-y-0 rounded-xl border bg-card shadow-sm divide-y divide-border overflow-hidden">
-            <div className="px-6 py-3 bg-muted/40">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">General</p>
-            </div>
-            <SettingRow label="Platform Name" description="Displayed in emails and the UI">
-              <input
-                value={local.platformName || ''}
-                onChange={e => setField('platformName', e.target.value)}
-                title="Platform Name"
-                aria-label="Platform Name"
-                placeholder="e.g. Gademly"
-                className="flex h-9 w-44 rounded-md border border-input bg-input-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-right"
-              />
-            </SettingRow>
-            <SettingRow label="Support Email" description="Shown on invoices and billing pages">
-              <input
-                type="email"
-                value={local.supportEmail || ''}
-                onChange={e => setField('supportEmail', e.target.value)}
-                placeholder="info@gademly.com"
-                className="flex h-9 w-44 rounded-md border border-input bg-input-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-right"
-              />
-            </SettingRow>
-            <SettingRow label="Allow new signups" description="Enable or disable new account creation">
-              <Toggle on={!!local.allowSignups} onToggle={() => toggleField('allowSignups')} />
-            </SettingRow>
-            <SettingRow
-              label={<span className="flex items-center gap-2">Maintenance mode {local.maintenanceMode && <AlertTriangle className="h-4 w-4 text-amber-500" />}</span>}
-              description="Blocks all non-admin access"
-              danger={!!local.maintenanceMode}
-            >
-              <Toggle on={!!local.maintenanceMode} onToggle={() => toggleField('maintenanceMode')} danger />
-            </SettingRow>
-          </section>
-
-          <section className="space-y-0 rounded-xl border bg-card shadow-sm divide-y divide-border overflow-hidden">
-            <div className="px-6 py-3 bg-muted/40">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5">
-                <CreditCard className="h-3.5 w-3.5" /> Billing
-              </p>
-            </div>
-            <SettingRow label="Stripe billing" description="Enable Stripe for automated payments">
-              <Toggle on={!!local.stripeEnabled} onToggle={() => toggleField('stripeEnabled')} />
-            </SettingRow>
-            <SettingRow label="Manual billing" description="Accept manual bank transfers / invoices">
-              <Toggle on={!!local.manualBilling} onToggle={() => toggleField('manualBilling')} />
-            </SettingRow>
-          </section>
-
-          <div className="flex justify-end">
-            <button onClick={handleSave} disabled={saving}
-              className="flex items-center gap-2 px-6 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 disabled:opacity-50 transition-colors">
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Save platform settings
-            </button>
+        !platform ? (
+          loadError
+            ? <p className="py-8 text-sm text-red-600">{loadError}</p>
+            : <div className="flex items-center py-8 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading settings...</div>
+        ) : (
+          <div className="space-y-6 max-w-2xl">
+            {!platform.documentsPrivate && (
+              <section className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 p-5 flex items-start gap-3">
+                <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                <div className="space-y-3">
+                  <div>
+                    <p className="font-semibold">Student files can be opened without a login</p>
+                    <p className="text-sm text-muted-foreground mt-1">
+                      Anyone who has a file’s link can open it. This makes the files private. Form logos and profile pictures move
+                      to a separate public folder first, so they keep showing.
+                    </p>
+                  </div>
+                  <button onClick={makeDocumentsPrivate} disabled={saving}
+                    className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 disabled:opacity-50">
+                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}
+                    Make student files private
+                  </button>
+                </div>
+              </section>
+            )}
+            <section className="rounded-xl border bg-card shadow-sm divide-y divide-border overflow-hidden">
+              <SettingRow label="Allow new sign-ups" description="When off, the sign-up page asks people to contact you instead.">
+                <Toggle label="Allow new sign-ups" on={platform.settings.allowNewSignups} onToggle={toggleSignups} disabled={saving} />
+              </SettingRow>
+              <SettingRow label="Student files" description={platform.documentsPrivate ? 'Files open only through links that expire.' : 'Anyone with a file’s link can open it.'}>
+                <span className="text-sm font-medium">{platform.documentsPrivate ? 'Private' : 'Public'}</span>
+              </SettingRow>
+              <SettingRow label="Email sending" description="Used for approvals, invitations, digests and legal updates.">
+                <span className="text-sm font-medium">{platform.emailConfigured ? 'Set up' : 'Not set up'}</span>
+              </SettingRow>
+            </section>
           </div>
-        </div>
+        )
       )}
 
       {/* ── SECURITY TAB ──────────────────────────────────────────────────────── */}
@@ -435,219 +353,78 @@ CREATE POLICY "admin_sessions_delete" ON public.admin_sessions
             <div>
               <h2 className="text-xl font-semibold flex items-center gap-2"><Activity className="h-5 w-5" /> Active Sessions</h2>
               <p className="text-sm text-muted-foreground mt-0.5">
-                Devices and browsers currently logged into the admin portal.
+                Devices and browsers signed in with your account.
               </p>
             </div>
-            {trackingEnabled && (
-              <button
-                onClick={doLoadSessions}
-                disabled={loadingSessions}
-                className="p-2 rounded-md hover:bg-accent transition-colors text-muted-foreground disabled:opacity-40"
-                title="Refresh"
-              >
-                <RefreshCw className={`h-4 w-4 ${loadingSessions ? 'animate-spin' : ''}`} />
-              </button>
-            )}
-          </div>
-
-          {/* ── SETUP CARD (shown when not opted in) ── */}
-          {!trackingEnabled ? (
-            <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
-              <div className="p-6 space-y-4">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center flex-shrink-0">
-                    <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400" />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-sm">One-time database setup required</p>
-                    <p className="text-sm text-muted-foreground mt-0.5">
-                      Session tracking stores login history in a Supabase table. Run the SQL below
-                      once in your Supabase SQL editor, then click <strong>Enable Sessions</strong>.
-                    </p>
-                  </div>
-                </div>
-
-                {/* SQL block */}
-                <div className="relative rounded-lg bg-muted border text-xs font-mono p-4 max-h-48 overflow-y-auto leading-relaxed whitespace-pre">{`CREATE TABLE IF NOT EXISTS public.admin_sessions (
-  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id       uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  session_token text NOT NULL,
-  browser       text, device text, os text,
-  ip            text DEFAULT 'unknown', location text,
-  logged_in_at  timestamptz NOT NULL DEFAULT now(),
-  last_active   timestamptz NOT NULL DEFAULT now(),
-  is_current    boolean DEFAULT false,
-  revoked       boolean DEFAULT false,
-  revoked_at    timestamptz
-);
-CREATE INDEX IF NOT EXISTS admin_sessions_user_idx
-  ON public.admin_sessions(user_id, logged_in_at DESC);
-ALTER TABLE public.admin_sessions ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "admin_sessions_insert" ON public.admin_sessions
-  FOR INSERT WITH CHECK (auth.uid() = user_id);
-CREATE POLICY "admin_sessions_select" ON public.admin_sessions
-  FOR SELECT USING (auth.uid() IS NOT NULL);
-CREATE POLICY "admin_sessions_update" ON public.admin_sessions
-  FOR UPDATE USING (auth.uid() IS NOT NULL);
-CREATE POLICY "admin_sessions_delete" ON public.admin_sessions
-  FOR DELETE USING (auth.uid() IS NOT NULL);`}</div>
-
-                <div className="flex items-center gap-3">
-                  <button
-                    onClick={copySql}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm font-medium hover:bg-accent transition-colors"
-                  >
-                    {copiedSql ? <Check className="h-4 w-4 text-green-500" /> : <Globe className="h-4 w-4" />}
-                    {copiedSql ? 'Copied!' : 'Copy SQL'}
-                  </button>
-                  <button
-                    onClick={doEnableTracking}
-                    className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors"
-                  >
-                    <Check className="h-4 w-4" />
-                    I've run the migration — Enable Sessions
-                  </button>
-                </div>
-              </div>
-            </div>
-
-          ) : (
-            /* ── SESSION LIST (shown when opted in) ── */
-            <>
-              <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
-                {loadingSessions ? (
-                  <div className="flex items-center justify-center py-12 text-muted-foreground">
-                    <Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading sessions...
-                  </div>
-                ) : sessions.length === 0 ? (
-                  <div className="py-12 text-center space-y-2 text-muted-foreground">
-                    <Monitor className="h-8 w-8 mx-auto opacity-30" />
-                    <p className="text-sm">
-                      {sessionError
-                        ? 'Error loading sessions — the table may not exist yet.'
-                        : 'No sessions recorded yet. Log out and back in to see this session appear here.'}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="divide-y divide-border">
-                    {sessions.map(s => (
-                      <div key={s.id} className={`flex items-start gap-4 p-4 transition-colors hover:bg-accent/20 ${s.isCurrent ? 'bg-green-50/50 dark:bg-green-950/10' : ''}`}>
-                        <div className={`flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center
-                          ${s.isCurrent ? 'bg-green-100 dark:bg-green-900/30' : 'bg-muted'}`}>
-                          {s.device === 'Mobile' || s.device === 'Tablet'
-                            ? <Smartphone className={`h-5 w-5 ${s.isCurrent ? 'text-green-600' : 'text-muted-foreground'}`} />
-                            : <Monitor className={`h-5 w-5 ${s.isCurrent ? 'text-green-600' : 'text-muted-foreground'}`} />}
-                        </div>
-                        <div className="flex-1 min-w-0 space-y-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <p className="text-sm font-semibold">{s.browser}</p>
-                            <span className="text-xs text-muted-foreground">{s.os}</span>
-                            {s.isCurrent && (
-                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300">
-                                This session
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
-                            {s.ip && <span className="flex items-center gap-1"><Wifi className="h-3 w-3" /> {s.ip}</span>}
-                            {s.location && <span className="flex items-center gap-1"><MapPin className="h-3 w-3" /> {s.location}</span>}
-                            <span className="flex items-center gap-1"><Cpu className="h-3 w-3" /> {s.device}</span>
-                            <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> Signed in {formatSessionTime(s.loggedInAt)}</span>
-                            {s.lastActive !== s.loggedInAt && (
-                              <span className="flex items-center gap-1"><Activity className="h-3 w-3" /> Active {formatSessionTime(s.lastActive)}</span>
-                            )}
-                          </div>
-                        </div>
-                        {!s.isCurrent && (
-                          <button
-                            onClick={() => doRevokeSession(s.id)}
-                            disabled={revokingId === s.id}
-                            className="flex-shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-destructive bg-destructive/10 hover:bg-destructive/20 disabled:opacity-40 transition-colors"
-                          >
-                            {revokingId === s.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
-                            Revoke
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <p className="text-xs text-muted-foreground flex items-start gap-1.5">
-                <ShieldCheck className="h-3.5 w-3.5 mt-0.5 flex-shrink-0 text-green-500" />
-                Revoking removes the session from this list. Full JWT invalidation requires the user to also sign out on their device.
-              </p>
-            </>
-          )}
-        </div>
-      )}
-
-      {/* ── ACCESS CONTROL TAB ────────────────────────────────────────────────── */}
-      {tab === 'access' && (
-        <div className="space-y-6 max-w-2xl">
-          <div>
-            <h2 className="text-xl font-semibold flex items-center gap-2"><ShieldCheck className="h-5 w-5" /> Access Control</h2>
-            <p className="text-sm text-muted-foreground mt-0.5">Restrict admin portal access to specific IP addresses.</p>
-          </div>
-
-          <section className="rounded-xl border bg-card shadow-sm divide-y divide-border overflow-hidden">
-            <div className="px-6 py-3 bg-muted/40">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">IP Allowlist</p>
-            </div>
-            <SettingRow
-              label="Enforce IP Allowlist"
-              description="Only IPs in the list below can access the admin panel. Make sure your current IP is included before enabling."
-              danger={!!local.enforceIpAllowlist}
+            <button
+              onClick={loadSessions}
+              disabled={loadingSessions}
+              className="p-2 rounded-md hover:bg-accent transition-colors text-muted-foreground disabled:opacity-40"
+              title="Refresh"
             >
-              <Toggle on={!!local.enforceIpAllowlist} onToggle={() => toggleField('enforceIpAllowlist')} danger />
-            </SettingRow>
-
-            <div className="px-6 py-4 space-y-3">
-              {/* Add IP */}
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={newIp}
-                  onChange={e => setNewIp(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && addIp()}
-                  placeholder="e.g. 203.0.113.42"
-                  className="flex h-10 flex-1 rounded-md border border-input bg-input-background px-3 py-2 text-sm font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-                <button onClick={addIp}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors">
-                  <Plus className="h-4 w-4" /> Add
-                </button>
-              </div>
-
-              {/* IP list */}
-              {(local.ipAllowlist || []).length === 0 ? (
-                <p className="text-sm text-muted-foreground py-2">No IPs added. All IPs allowed (unless enforcement is on).</p>
-              ) : (
-                <ul className="space-y-1.5">
-                  {(local.ipAllowlist || []).map((ip: string) => (
-                    <li key={ip} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-muted/40 border">
-                      <Wifi className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                      <span className="flex-1 text-sm font-mono">{ip}</span>
-                      <button onClick={() => removeIp(ip)}
-                        title={`Remove ${ip}`}
-                        aria-label={`Remove IP ${ip}`}
-                        className="p-0.5 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors">
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </section>
-
-          <div className="flex justify-end">
-            <button onClick={handleSave} disabled={saving}
-              className="flex items-center gap-2 px-6 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 disabled:opacity-50 transition-colors">
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Save access settings
+              <RefreshCw className={`h-4 w-4 ${loadingSessions ? 'animate-spin' : ''}`} />
             </button>
           </div>
+
+          <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
+            {loadingSessions ? (
+              <div className="flex items-center justify-center py-12 text-muted-foreground">
+                <Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading sessions...
+              </div>
+            ) : sessions.length === 0 ? (
+              <div className="py-12 text-center space-y-2 text-muted-foreground">
+                <Monitor className="h-8 w-8 mx-auto opacity-30" />
+                <p className="text-sm">
+                  {sessionError || 'No sessions recorded yet.'}
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-border">
+                {sessions.map(s => (
+                  <div key={s.id} className={`flex items-start gap-4 p-4 transition-colors hover:bg-accent/20 ${s.isCurrent ? 'bg-green-50/50 dark:bg-green-950/10' : ''}`}>
+                    <div className={`flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center
+                      ${s.isCurrent ? 'bg-green-100 dark:bg-green-900/30' : 'bg-muted'}`}>
+                      {s.device === 'Mobile' || s.device === 'Tablet'
+                        ? <Smartphone className={`h-5 w-5 ${s.isCurrent ? 'text-green-600' : 'text-muted-foreground'}`} />
+                        : <Monitor className={`h-5 w-5 ${s.isCurrent ? 'text-green-600' : 'text-muted-foreground'}`} />}
+                    </div>
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="text-sm font-semibold">{s.browser}</p>
+                        <span className="text-xs text-muted-foreground">{s.os}</span>
+                        {s.isCurrent && (
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300">
+                            This session
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
+                        <span className="flex items-center gap-1"><Cpu className="h-3 w-3" /> {s.device}</span>
+                        <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> Signed in {formatSessionTime(s.loginAt)}</span>
+                        {s.lastActive !== s.loginAt && (
+                          <span className="flex items-center gap-1"><Activity className="h-3 w-3" /> Active {formatSessionTime(s.lastActive)}</span>
+                        )}
+                      </div>
+                    </div>
+                    {!s.isCurrent && (
+                      <button
+                        onClick={() => doRevokeSession(s.id)}
+                        disabled={revokingId === s.id}
+                        className="flex-shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-destructive bg-destructive/10 hover:bg-destructive/20 disabled:opacity-40 transition-colors"
+                      >
+                        {revokingId === s.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
+                        Revoke
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground flex items-start gap-1.5">
+            <ShieldCheck className="h-3.5 w-3.5 mt-0.5 flex-shrink-0 text-green-500" />
+            Revoking signs that device out the next time it does anything.
+          </p>
         </div>
       )}
     </div>

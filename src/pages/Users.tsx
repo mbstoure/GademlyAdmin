@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from 'react'
 import { adminApi } from '../lib/api'
+import { approvePending } from '../lib/approve'
 import {
   Search, Trash2, Loader2, X, Users as UsersIcon, Building2,
   Mail, Calendar, ShieldCheck, ShieldOff, ChevronDown, ChevronRight,
@@ -22,7 +23,6 @@ const ROLE_OPTIONS = [
 
 const STATUS_COLORS: Record<string, string> = {
   active:           'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300',
-  banned:           'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
   suspended:        'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
   invited:          'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
   pending_approval: 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300',
@@ -62,7 +62,7 @@ function UserModal({ user, onClose, onBan, onDelete, onApprove, onRoleChange, bu
     setEditingRole(false)
   }
 
-  const isBanned    = user.status === 'banned' || user.suspended
+  const isBanned    = !!user.suspended
   const isPending   = user.status === 'pending_approval'
   const effectiveStatus = user.suspended ? 'suspended' : user.status
 
@@ -298,11 +298,12 @@ export default function Users() {
 
   // ── Handlers ────────────────────────────────────────────────────────────────
   const handleBan = async (u: any) => {
+    const suspend = !u.suspended
+    if (suspend && !confirm(`Suspend ${u.email || u.fullName}? They are locked out until you reactivate them.`)) return
     setBusy(u.id)
     try {
-      const banned = u.status !== 'banned' && !u.suspended
-      await adminApi.updateUser(u.id, { banned })
-      toast.success(banned ? 'User suspended' : 'User reactivated')
+      await adminApi.suspendUser(u.id, suspend)
+      toast.success(suspend ? 'User suspended' : 'User reactivated')
       load()
       setSelected(null)
     } catch (e: any) { toast.error(e.message) }
@@ -325,8 +326,7 @@ export default function Users() {
   const handleApprove = async (id: string) => {
     setBusy(id)
     try {
-      await adminApi.approveUser(id)
-      toast.success('User approved — verification email sent')
+      await approvePending({ userId: id })
       load()
       setSelected(null)
     } catch (e: any) { toast.error(e.message) }

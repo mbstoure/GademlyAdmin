@@ -76,6 +76,7 @@ export default function Layout({ page, onNavigate, adminName, children, onTicket
   const [ticketBellOpen, setTicketBellOpen] = useState(false)
   const [recentTickets, setRecentTickets] = useState<any[]>([])
   const [pendingRegistrations, setPendingRegistrations] = useState(0)
+  const [planRequests, setPlanRequests] = useState(0)
 
   // Dark mode
   useEffect(() => {
@@ -133,6 +134,21 @@ export default function Layout({ page, onNavigate, adminName, children, onTicket
     const interval = setInterval(fetchPending, 30_000)
     return () => clearInterval(interval)
   }, [])
+
+  // Companies asking for a plan — cleared on the server once their payment is recorded
+  useEffect(() => {
+    const fetchPlanRequests = async () => {
+      try {
+        const { subscriptions = [] } = await adminApi.getSubscriptions()
+        setPlanRequests(subscriptions.filter((s: any) => s.planRequest).length)
+      } catch { /* keep the last count; the next poll retries */ }
+    }
+    fetchPlanRequests()
+    const interval = setInterval(fetchPlanRequests, 30_000)
+    return () => clearInterval(interval)
+  }, [page])
+
+  const badges: Partial<Record<Page, number>> = { registrations: pendingRegistrations, subscriptions: planRequests }
 
   const handleSignOut = async () => {
     await supabase.auth.signOut()
@@ -302,7 +318,7 @@ export default function Layout({ page, onNavigate, adminName, children, onTicket
               {NAV.map(item => {
                 const Icon = item.icon
                 const isActive = page === item.id
-                const badge = item.id === 'registrations' && pendingRegistrations > 0 ? pendingRegistrations : 0
+                const badge = badges[item.id] ?? 0
                 return (
                   <button
                     key={item.id}
@@ -319,6 +335,9 @@ export default function Layout({ page, onNavigate, adminName, children, onTicket
                     title={collapsed ? item.label : ''}
                   >
                     <Icon className="h-5 w-5 flex-shrink-0" />
+                    {badge > 0 && collapsed && (
+                      <span className="hidden md:block absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500" />
+                    )}
                     <span className={collapsed ? 'md:hidden' : ''}>{item.label}</span>
                     {badge > 0 && (
                       <span className={`ml-auto bg-red-500 text-white text-[10px] font-bold rounded-full px-1.5 py-0.5 min-w-[18px] text-center ${collapsed ? 'md:hidden' : ''}`}>

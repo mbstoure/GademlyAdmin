@@ -1,30 +1,7 @@
 import { useEffect, useState, useMemo, useCallback } from 'react'
 import { adminApi } from '../lib/api'
+import { actionBadge, actionDot, actionLabel } from '../lib/audit'
 import { ClipboardList, RefreshCw, Loader2, Search, Filter, ChevronLeft, ChevronRight, X } from 'lucide-react'
-
-const ACTION_COLORS: Record<string, string> = {
-  create:      'bg-green-500',
-  update:      'bg-blue-500',
-  delete:      'bg-red-500',
-  impersonate: 'bg-amber-500',
-  login:       'bg-violet-500',
-  settings:    'bg-slate-500',
-  approve:     'bg-teal-500',
-  suspend:     'bg-orange-500',
-}
-
-const ACTION_BADGES: Record<string, string> = {
-  create:      'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300',
-  update:      'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
-  delete:      'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
-  impersonate: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
-  login:       'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300',
-  settings:    'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  approve:     'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300',
-  suspend:     'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300',
-}
-
-const ALL_ACTIONS = ['create', 'update', 'delete', 'impersonate', 'login', 'settings', 'approve', 'suspend']
 
 /** Normalise timestamp across both KV stores: platform:audit_log uses 'timestamp', legal publish uses 'createdAt' */
 function getLogTs(log: any): string | undefined {
@@ -101,11 +78,7 @@ export default function AuditLog() {
 
       // Company filter
       if (company !== 'all') {
-        const match =
-          log.companyId === company ||
-          log.company === company ||
-          companies.find((c: any) => c.id === company)?.name === (log.companyName || log.company)
-        if (!match) return false
+        if (log.companyId !== company) return false
       }
 
       // Date range filter
@@ -125,14 +98,17 @@ export default function AuditLog() {
         const q = search.toLowerCase()
         const haystack = [
           log.adminEmail, log.action, log.targetType,
-          log.targetId, log.companyName, log.company,
+          log.targetId, log.companyName, log.details?.email, actionLabel(log.action),
         ].filter(Boolean).join(' ').toLowerCase()
         if (!haystack.includes(q)) return false
       }
 
       return true
     })
-  }, [logs, action, company, from, to, search, companies])
+  }, [logs, action, company, from, to, search])
+
+  // Only offer actions that appear in the log
+  const actions = useMemo(() => [...new Set(logs.map(l => l.action as string))].sort(), [logs])
 
   // Paginated slice
   const pageSlice = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
@@ -179,7 +155,7 @@ export default function AuditLog() {
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
               <input
-                type="text" placeholder="Admin email, target ID…"
+                type="text" placeholder="Email, company, action…"
                 value={search} onChange={e => setSearch(e.target.value)}
                 className="h-10 w-full rounded-md border border-input bg-input-background pl-9 pr-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
@@ -190,7 +166,7 @@ export default function AuditLog() {
               title="Filter by action"
               className="h-10 w-full rounded-md border border-input bg-input-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <option value="all">All actions</option>
-              {ALL_ACTIONS.map(a => <option key={a} value={a} className="capitalize">{a}</option>)}
+              {actions.map(a => <option key={a} value={a}>{actionLabel(a)}</option>)}
             </select>
 
             {/* Company */}
@@ -257,7 +233,7 @@ export default function AuditLog() {
                   <tr key={i} className="hover:bg-accent/20 transition-colors">
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="flex items-center gap-2">
-                        <div className={`w-2 h-2 rounded-full flex-shrink-0 ${ACTION_COLORS[log.action] || 'bg-slate-400'}`} />
+                        <div className={`w-2 h-2 rounded-full flex-shrink-0 ${actionDot(log.action)}`} />
                         <div>
                           <p className="text-xs font-medium tabular-nums">{fmtFull(log)}</p>
                           <p className="text-[11px] text-muted-foreground">{timeAgo(log)}</p>
@@ -265,8 +241,8 @@ export default function AuditLog() {
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium capitalize ${ACTION_BADGES[log.action] || ACTION_BADGES.settings}`}>
-                        {log.action}
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${actionBadge(log.action)}`}>
+                        {actionLabel(log.action)}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground hidden md:table-cell text-xs">{log.adminEmail || '—'}</td>
@@ -279,7 +255,7 @@ export default function AuditLog() {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-xs text-muted-foreground hidden xl:table-cell">
-                      {log.companyName || log.company || '—'}
+                      {log.companyName || '—'}
                     </td>
                   </tr>
                 ))}

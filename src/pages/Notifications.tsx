@@ -86,6 +86,7 @@ export default function Notifications() {
   }
 
   const handleDigest = async () => {
+    if (!confirm(`Email the ${digestType} digest to everyone set to ${digestType} who has unread notifications? Daily is the default setting.`)) return
     setSendingDigest(true)
     try {
       const res = await adminApi.sendDigest(digestType)
@@ -252,7 +253,6 @@ export default function Notifications() {
               <p className="font-semibold text-foreground">What this does</p>
               <p>• Sends to users whose digest preference is set to <strong>{digestType}</strong></p>
               <p>• Only users with unread notifications receive the email</p>
-              <p>• Requires SendGrid to be configured in Platform Settings</p>
             </div>
 
             <button

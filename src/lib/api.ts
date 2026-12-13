@@ -1,4 +1,15 @@
 import { supabase } from './supabase'
+import { parseUA } from './userAgent'
+
+export interface AdminSession {
+  id: string
+  browser: string
+  os: string
+  device: string
+  loginAt: string
+  lastActive: string
+  isCurrent: boolean
+}
 
 const BASE = import.meta.env.VITE_API_URL as string
 const DEV_BYPASS = import.meta.env.VITE_DEV_BYPASS === 'true'
@@ -32,6 +43,8 @@ async function req<T = unknown>(method: string, path: string, body?: unknown, is
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
+    // Signed out from another device: end this login only
+    if (err.code === 'SESSION_REVOKED') await supabase.auth.signOut({ scope: 'local' })
     throw new Error(err.error || 'Request failed')
   }
   return res.json()
@@ -51,14 +64,12 @@ export const adminApi = {
   getUsers: () => req<any>('GET', '/make-server-c6b0f6c0/admin/users'),
   updateUser: (id: string, data: unknown) => req<any>('PUT', `/make-server-c6b0f6c0/admin/users/${id}`, data),
   deleteUser: (id: string) => req<any>('DELETE', `/make-server-c6b0f6c0/admin/users/${id}`),
-  approveUser: (id: string) => req<any>('POST', `/make-server-c6b0f6c0/admin/users/${id}/approve`),
   suspendUser: (id: string, suspended: boolean) => req<any>('PUT', `/make-server-c6b0f6c0/admin/users/${id}`, { suspended }),
 
   // Companies
   getCompanies: () => req<any>('GET', '/make-server-c6b0f6c0/admin/companies'),
   updateCompany: (id: string, data: unknown) => req<any>('PUT', `/make-server-c6b0f6c0/admin/companies/${id}`, data),
   deleteCompany: (id: string) => req<any>('DELETE', `/make-server-c6b0f6c0/admin/companies/${id}`),
-  approveCompany: (id: string) => req<any>('POST', `/make-server-c6b0f6c0/admin/companies/${id}/approve`),
   suspendCompany: (id: string, suspended: boolean) => req<any>('PUT', `/make-server-c6b0f6c0/admin/companies/${id}`, { suspended }),
 
   // Registrations (approval gate)
@@ -68,7 +79,6 @@ export const adminApi = {
 
   // Subscriptions
   getSubscriptions: () => req<any>('GET', '/make-server-c6b0f6c0/admin/subscriptions'),
-  getSubscription: (companyId: string) => req<any>('GET', `/make-server-c6b0f6c0/admin/subscriptions/${companyId}`),
   updateSubscription: (companyId: string, data: unknown) => req<any>('PUT', `/make-server-c6b0f6c0/admin/subscriptions/${companyId}`, data),
   recordPayment: (companyId: string, data: unknown) => req<any>('POST', `/make-server-c6b0f6c0/admin/subscriptions/${companyId}/record-payment`, data),
   recordRefund: (companyId: string, data: unknown) => req<any>('POST', `/make-server-c6b0f6c0/admin/subscriptions/${companyId}/refund`, data),
@@ -76,14 +86,12 @@ export const adminApi = {
   reinstateSubscription: (companyId: string) => req<any>('POST', `/make-server-c6b0f6c0/admin/subscriptions/${companyId}/reinstate`, {}),
   addMonthToSubscription: (companyId: string) => req<any>('POST', `/make-server-c6b0f6c0/admin/subscriptions/${companyId}/add-month`, {}),
   sendExpiryReminder: (companyId: string) => req<any>('POST', `/make-server-c6b0f6c0/admin/subscriptions/${companyId}/send-expiry-reminder`, {}),
-  impersonate: (companyId: string) => req<any>('POST', `/make-server-c6b0f6c0/admin/impersonate/${companyId}`),
   getCompanyUsers: (companyId: string) => req<any>('GET', `/make-server-c6b0f6c0/admin/companies/${companyId}/users`),
   impersonateUser: (userId: string) => req<any>('POST', `/make-server-c6b0f6c0/admin/impersonate/user/${userId}`),
 
   // Forms
   getForms: () => req<any>('GET', '/make-server-c6b0f6c0/admin/forms'),
-  getForm: (formId: string) => req<any>('GET', `/make-server-c6b0f6c0/admin/forms/${formId}`),
-  updateForm: (formId: string, data: unknown) => req<any>('PUT', `/make-server-c6b0f6c0/admin/forms/${formId}`, data),
+  setFormActive: (formId: string, isActive: boolean) => req<any>('PUT', `/make-server-c6b0f6c0/admin/forms/${formId}`, { isActive }),
   deleteForm: (formId: string) => req<any>('DELETE', `/make-server-c6b0f6c0/admin/forms/${formId}`),
 
   // Audit log
@@ -102,19 +110,20 @@ export const adminApi = {
 
   // Settings
   getSettings: () => req<any>('GET', '/make-server-c6b0f6c0/admin/settings'),
-  updateSettings: (data: unknown) => req<any>('PUT', '/make-server-c6b0f6c0/admin/settings', data),
+  updateSettings: (data: { allowNewSignups: boolean }) => req<any>('PUT', '/make-server-c6b0f6c0/admin/settings', data),
+  makeDocumentsPrivate: () => req<any>('POST', '/make-server-c6b0f6c0/admin/storage/make-private', {}),
 
   // Sessions
-  getSessions: () => req<any>('GET', '/make-server-c6b0f6c0/admin/sessions'),
-  revokeSession: (sessionId: string) => req<any>('DELETE', `/make-server-c6b0f6c0/admin/sessions/${sessionId}`),
+  // Marks this login as active and returns all of this admin's logins
+  recordSession: () => req<{ sessions: AdminSession[] }>('POST', '/make-server-c6b0f6c0/sessions', parseUA(navigator.userAgent)),
+  revokeSession: (sessionId: string) => req<any>('DELETE', `/make-server-c6b0f6c0/sessions/${sessionId}`),
 
   // Legal CMS
+  getLegalDrafts: () => req<any>('GET', '/make-server-c6b0f6c0/admin/legal/drafts'),
+  saveLegalDraft: (doc: string, draft: { lang: string; content: string; version: string; changes: string[] }) =>
+    req<any>('PUT', `/make-server-c6b0f6c0/admin/legal/drafts/${doc}`, draft),
   getLegalConfig: () => req<any>('GET', '/make-server-c6b0f6c0/legal/config'),
   getLegalContent: (doc: string, lang = 'en') => req<any>('GET', `/make-server-c6b0f6c0/legal/content/${doc}?lang=${lang}`),
-  saveLegalContent: (doc: string, content: string, lang = 'en') =>
-    req<any>('PUT', `/make-server-c6b0f6c0/legal/content/${doc}`, { content, lang }),
-  updateLegalConfig: (doc: string, meta: { version: string; changes: string[] }) =>
-    req<any>('PUT', '/make-server-c6b0f6c0/legal/config', { doc, ...meta }),
   publishLegal: (doc: string, payload: { version: string; changes: string[]; content: string; lang?: string }) =>
     req<any>('POST', '/make-server-c6b0f6c0/legal/publish', { doc, ...payload }),
 
@@ -127,7 +136,6 @@ export const adminApi = {
     link?: string;
     priority?: string;
     targetCompanyId?: string;
-    targetUserId?: string;
   }) => req<any>('POST', '/make-server-c6b0f6c0/admin/notifications/broadcast', payload),
   sendDigest: (digestType: 'daily' | 'weekly') =>
     req<any>('POST', '/make-server-c6b0f6c0/admin/notifications/send-digest', { digestType }),

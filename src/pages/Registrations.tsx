@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { adminApi as api } from '../lib/api';
+import { approveRegistration } from '../lib/approve';
 
 interface Registration {
   id: string;
@@ -57,8 +58,7 @@ export default function Registrations() {
     if (!confirm('Approve this registration? This will send the user an email.')) return;
     setActionLoading(id);
     try {
-      await api.approveRegistration(id);
-      setSuccessMsg('Registration approved — email sent to the user.');
+      await approveRegistration(id);
       await load();
     } catch (e: any) {
       setError(e.message || 'Failed to approve');

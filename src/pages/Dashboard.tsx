@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { adminApi } from '../lib/api'
+import { actionDot, actionLabel } from '../lib/audit'
 import {
   Building2, Users, GraduationCap, FileText,
   TrendingUp, DollarSign, Activity, RefreshCw,
@@ -122,14 +123,6 @@ export default function Dashboard() {
     },
   ]
 
-  const ACTION_COLORS: Record<string, string> = {
-    create:      'bg-green-500',
-    update:      'bg-blue-500',
-    delete:      'bg-red-500',
-    login:       'bg-purple-500',
-    impersonate: 'bg-amber-500',
-  }
-
   return (
     <div className="space-y-6">
 
@@ -206,9 +199,9 @@ export default function Dashboard() {
               <div className="space-y-4">
                 {logs.map((log, i) => (
                   <div key={i} className="flex items-start space-x-4">
-                    <div className={`w-2 h-2 mt-2 rounded-full shrink-0 ${ACTION_COLORS[log.action] || 'bg-slate-400'}`} />
+                    <div className={`w-2 h-2 mt-2 rounded-full shrink-0 ${actionDot(log.action)}`} />
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium capitalize">{log.action} — {log.targetType}</p>
+                      <p className="text-sm font-medium">{actionLabel(log.action)}{log.companyName ? ` — ${log.companyName}` : ''}</p>
                       <p className="text-xs text-muted-foreground truncate">{log.adminEmail}</p>
                       <p className="text-xs text-muted-foreground mt-0.5">{timeAgo(log.timestamp || log.createdAt)}</p>
                     </div>

@@ -52,6 +52,7 @@ type DocState = {
   effectiveDate: string
   changes:       string[]
   dirty:         boolean
+  hasDraft:      boolean
   loading:       boolean
   // Content per language
   content: Record<LangKey, string>
@@ -66,6 +67,7 @@ const emptyDoc = (): DocState => ({
   effectiveDate: '',
   changes:       [],
   dirty:         false,
+  hasDraft:      false,
   loading:       true,
   content:       { en: '', ar: '', fr: '' },
   savedLangs:    new Set(),
@@ -105,20 +107,25 @@ export default function LegalDocs() {
   const loadDoc = async (doc: DocKey) => {
     setState(s => ({ ...s, [doc]: { ...s[doc], loading: true } }))
     try {
-      const [configRes, enRes] = await Promise.all([
+      const [configRes, { drafts }, enRes] = await Promise.all([
         adminApi.getLegalConfig(),
+        adminApi.getLegalDrafts(),
         adminApi.getLegalContent(doc, 'en'),
       ])
       const meta = configRes.config?.[doc] || {}
+      const draft = drafts[doc]
+      // Drafted languages open on the draft, so don't load the live text over them
+      Object.keys(draft?.content || {}).forEach(lang => loadedRef.current.add(`${doc}-${lang}`))
       setState(s => ({
         ...s,
         [doc]: {
           ...s[doc],
-          version:       meta.version       || '1.0',
+          version:       draft?.version || meta.version || '1.0',
           effectiveDate: meta.effectiveDate || 'May 26, 2026',
-          changes:       meta.changes       || [],
-          content:       { ...s[doc].content, en: enRes.content || '' },
+          changes:       draft?.changes || meta.changes || [],
+          content:       { ...s[doc].content, en: enRes.content || '', ...draft?.content },
           dirty:         false,
+          hasDraft:      !!draft,
           loading:       false,
         },
       }))
@@ -170,16 +177,14 @@ export default function LegalDocs() {
   const saveDraft = async () => {
     setSaving(true)
     try {
-      await Promise.all([
-        adminApi.saveLegalContent(activeDoc, state[activeDoc].content[activeLang], activeLang),
-        adminApi.updateLegalConfig(activeDoc, {
-          version:       state[activeDoc].version,
-          changes:       state[activeDoc].changes,
-          // effectiveDate is auto-stamped server-side at save time
-        }),
-      ])
-      setState(s => ({ ...s, [activeDoc]: { ...s[activeDoc], dirty: false } }))
-      toast.success(`Draft saved (${LANGS.find(l => l.key === activeLang)?.label})`)
+      await adminApi.saveLegalDraft(activeDoc, {
+        lang:    activeLang,
+        content: state[activeDoc].content[activeLang],
+        version: state[activeDoc].version,
+        changes: state[activeDoc].changes,
+      })
+      setState(s => ({ ...s, [activeDoc]: { ...s[activeDoc], dirty: false, hasDraft: true } }))
+      toast.success(`Draft saved (${LANGS.find(l => l.key === activeLang)?.label}). It is not live until you publish.`)
     } catch {
       toast.error('Failed to save draft')
     }
@@ -218,6 +223,7 @@ export default function LegalDocs() {
         [activeDoc]: {
           ...s[activeDoc],
           dirty:      false,
+          hasDraft:   false,
           changes:    [], // clear for next edit
           version:    nextVersion,
           savedLangs: new Set([...s[activeDoc].savedLangs, activeLang]),
@@ -374,7 +380,7 @@ export default function LegalDocs() {
                     <span className="text-xs text-muted-foreground italic">Auto-set at publish time</span>
                   )}
                 </div>
-                <p className="text-[10px] text-muted-foreground">Automatically stamped to today's date when you publish or save draft.</p>
+                <p className="text-[10px] text-muted-foreground">Automatically stamped to today's date when you publish.</p>
               </div>
             </div>
 
@@ -468,7 +474,9 @@ export default function LegalDocs() {
               <div className="text-xs text-muted-foreground">
                 {cur.dirty
                   ? <span className="text-amber-600 font-medium flex items-center gap-1"><span className="h-1.5 w-1.5 bg-amber-500 rounded-full inline-block" /> Unsaved changes</span>
-                  : <span className="text-green-600 flex items-center gap-1"><Check className="h-3.5 w-3.5" /> Saved</span>
+                  : cur.hasDraft
+                    ? <span>Draft saved, not published</span>
+                    : <span className="text-green-600 flex items-center gap-1"><Check className="h-3.5 w-3.5" /> No unpublished changes</span>
                 }
               </div>
               <div className="flex items-center gap-3">
@@ -542,7 +550,7 @@ export default function LegalDocs() {
                 <li className="flex items-start gap-2"><span className="text-primary mt-0.5">✓</span> Content goes live on all apps instantly</li>
                 <li className="flex items-start gap-2"><span className="text-primary mt-0.5">✓</span> All users see an in-app banner on next login</li>
                 <li className="flex items-start gap-2"><span className="text-primary mt-0.5">✓</span> Company admins must re-accept before using the app</li>
-                <li className="flex items-start gap-2"><span className="text-primary mt-0.5">✓</span> Email blast sent (if email relay is configured)</li>
+                <li className="flex items-start gap-2"><span className="text-primary mt-0.5">✓</span> An email goes to every company admin</li>
                 <li className="flex items-start gap-2"><span className="text-primary mt-0.5">✓</span> Publish event logged to audit trail</li>
               </ul>
             </div>
@@ -556,7 +564,7 @@ export default function LegalDocs() {
                 <p className="text-xs text-green-700 dark:text-green-300">v{publishResult.version}</p>
                 {publishResult.emailsSent > 0
                   ? <p className="text-xs text-green-700 dark:text-green-300">{publishResult.emailsSent} email{publishResult.emailsSent !== 1 ? 's' : ''} sent</p>
-                  : <p className="text-xs text-amber-600 dark:text-amber-400">Emails skipped (email relay not configured)</p>
+                  : <p className="text-xs text-amber-600 dark:text-amber-400">No emails were sent</p>
                 }
               </div>
             )}
@@ -607,7 +615,7 @@ export default function LegalDocs() {
                 </h3>
                 <p className="text-sm text-muted-foreground mt-1">
                   This will immediately go live on all apps. Every user will see a banner on next login,
-                  and company admins will need to re-accept before accessing the platform.
+                  and company admins will get an email and need to re-accept before accessing the platform.
                 </p>
               </div>
             </div>

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { adminApi } from '../lib/api'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
+import { toast } from 'sonner'
 import {
   MessageSquare, Search, RefreshCw, ChevronRight,
   AlertTriangle, AlertCircle, Info, Zap, CheckCircle2,
@@ -31,6 +32,7 @@ interface SupportTicket {
   userEmail?: string
   userFullName?: string
   adminNote?: string
+  replies?: { message: string; sentBy: string; sentAt: string }[]
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -65,10 +67,12 @@ function TicketDetail({
   ticket,
   onClose,
   onStatusChange,
+  onUpdated,
 }: {
   ticket: SupportTicket
   onClose: () => void
   onStatusChange: (id: string, status: TicketStatus) => void
+  onUpdated: (id: string, changes: Partial<SupportTicket>) => void
 }) {
   const [note, setNote] = useState(ticket.adminNote || '')
   const [saving, setSaving] = useState(false)
@@ -80,7 +84,9 @@ function TicketDetail({
     setSaving(true)
     try {
       await adminApi.updateSupportTicket(ticket.id, { adminNote: note })
-    } catch {}
+      onUpdated(ticket.id, { adminNote: note })
+      toast.success('Note saved')
+    } catch (e: any) { toast.error(e.message || 'Could not save the note') }
     setSaving(false)
   }
 
@@ -88,21 +94,12 @@ function TicketDetail({
     if (!reply.trim()) return
     setSendingReply(true)
     try {
-      // Send reply via API (creates in-app notification to user)
-      await adminApi.replyToTicket(ticket.id, reply.trim())
-      // Also broadcast as notification so it shows in user's bell
-      await adminApi.broadcast({
-        title: `Re: ${ticket.subject}`,
-        body: reply.trim(),
-        link: `/support`,
-        priority: 'normal',
-        ...(ticket.userId ? { targetUserId: ticket.userId } : {}),
-        ...(ticket.companyId ? { targetCompanyId: ticket.companyId } : {}),
-      }).catch(() => {})
+      const { replies } = await adminApi.replyToTicket(ticket.id, reply.trim())
+      onUpdated(ticket.id, { replies })
+      toast.success('Reply sent')
       setReply('')
     } catch (e: any) {
-      // Show toast if available, else console
-      console.error('Reply failed:', e)
+      toast.error(e.message || 'Could not send the reply')
     } finally {
       setSendingReply(false)
     }
@@ -186,7 +183,7 @@ function TicketDetail({
               ))}
             </div>
             {ticket.status !== 'resolved' && (
-              <p className="text-xs text-muted-foreground">Changing status to "Resolved" will automatically notify the user.</p>
+              <p className="text-xs text-muted-foreground">Changing status to "Resolved" notifies this person in the app and by email.</p>
             )}
           </div>
 
@@ -195,6 +192,12 @@ function TicketDetail({
             <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1">
               <MessageSquarePlus className="h-3.5 w-3.5" /> Reply to User
             </p>
+            {ticket.replies?.map(r => (
+              <div key={r.sentAt} className="rounded-xl bg-muted/40 p-3 text-sm">
+                <p className="whitespace-pre-wrap">{r.message}</p>
+                <p className="text-xs text-muted-foreground mt-1">{r.sentBy} · {fmt(r.sentAt)}</p>
+              </div>
+            ))}
             <div className="rounded-xl border border-border overflow-hidden">
               <textarea
                 value={reply}
@@ -210,7 +213,7 @@ function TicketDetail({
                 </Button>
               </div>
             </div>
-            <p className="text-xs text-muted-foreground">This will appear in the user's notification bell.</p>
+            <p className="text-xs text-muted-foreground">Only this person sees it, in their notification bell.</p>
           </div>
 
           {/* Internal note */}
@@ -267,26 +270,16 @@ export default function SupportTickets({ highlightId }: SupportTicketsProps) {
     }
   }, [highlightId, tickets])
 
+  const applyChanges = (id: string, changes: Partial<SupportTicket>) => {
+    setTickets(prev => prev.map(t => t.id === id ? { ...t, ...changes } : t))
+    setSelected(prev => prev?.id === id ? { ...prev, ...changes } : prev)
+  }
+
   const handleStatusChange = async (id: string, status: TicketStatus) => {
     try {
       await adminApi.updateSupportTicket(id, { status })
-      setTickets(prev => prev.map(t => t.id === id ? { ...t, status } : t))
-      if (selected?.id === id) setSelected(prev => prev ? { ...prev, status } : prev)
-
-      // Auto-notify user when ticket is resolved
-      if (status === 'resolved') {
-        const ticket = tickets.find(t => t.id === id)
-        if (ticket) {
-          await adminApi.broadcast({
-            title: `Ticket #${ticket.ticketNumber || ticket.id.slice(0, 8).toUpperCase()} Resolved`,
-            body: `Your support request "${ticket.subject}" has been resolved. Thank you for reaching out!`,
-            link: `/support`,
-            priority: 'normal',
-            ...(ticket.companyId ? { targetCompanyId: ticket.companyId } : {}),
-          }).catch(() => {}) // Don't block on notification failure
-        }
-      }
-    } catch {}
+      applyChanges(id, { status })
+    } catch (e: any) { toast.error(e.message || 'Could not change the status') }
   }
 
   const filtered = tickets.filter(t => {
@@ -427,6 +420,7 @@ export default function SupportTickets({ highlightId }: SupportTicketsProps) {
           ticket={selected}
           onClose={() => setSelected(null)}
           onStatusChange={handleStatusChange}
+          onUpdated={applyChanges}
         />
       )}
     </div>
